@@ -15,7 +15,10 @@ import {
   publicState,
 } from './rooms.js';
 
-const PORT = process.env.PORT || 3001;
+// In dev (`--dev`), the port must match Vite's proxy, so PORT (which hosts and
+// tools often set for the web app) is ignored in favour of SERVER_PORT.
+const DEV = process.argv.includes('--dev');
+const PORT = (DEV ? process.env.SERVER_PORT : process.env.PORT) || 3001;
 const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
 
 const app = express();
