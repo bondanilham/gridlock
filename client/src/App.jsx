@@ -40,7 +40,8 @@ export default function App() {
   }
 
   const join = async (code) => handleSeat(await request('room:join', { code, playerId: getPlayerId() }));
-  const create = async () => handleSeat(await request('room:create', { playerId: getPlayerId() }));
+  const create = async (visibility) =>
+    handleSeat(await request('room:create', { playerId: getPlayerId(), visibility }));
 
   useEffect(() => {
     // (Re)join on every connect, so a refresh or dropped connection keeps the seat.
@@ -91,19 +92,65 @@ export default function App() {
   );
 }
 
+const VISIBILITY = {
+  public: 'Listed on the homepage. Anyone can join.',
+  private: 'Only people with the code or invite link can join.',
+};
+
 function Lobby({ onCreate, onJoin, error, connected }) {
   const [code, setCode] = useState('');
+  const [visibility, setVisibility] = useState('public');
+  const openRooms = usePublicRooms(connected);
 
   return (
     <main className="lobby">
       <h1 className="logo">Gridlock</h1>
       <p className="tagline">Race your pawn to the far side. Wall off your rival.</p>
 
-      <div className="card">
-        <button className="primary" onClick={onCreate} disabled={!connected}>
-          Create a game
+      <section className="card">
+        <div className="segmented" role="radiogroup" aria-label="Room visibility">
+          {Object.keys(VISIBILITY).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={visibility === v}
+              className={visibility === v ? 'selected' : ''}
+              onClick={() => setVisibility(v)}
+            >
+              {v === 'public' ? 'Public' : 'Private'}
+            </button>
+          ))}
+        </div>
+        <p className="muted small">{VISIBILITY[visibility]}</p>
+        <button className="primary" onClick={() => onCreate(visibility)} disabled={!connected}>
+          Create a {visibility} game
         </button>
-        <div className="divider">or join one</div>
+        {!connected && <p className="muted">Connecting to server…</p>}
+        {error && <p className="error">{error}</p>}
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Open games</h2>
+        {openRooms.length === 0 ? (
+          <p className="muted small empty">No open games right now. Create one and wait for a challenger.</p>
+        ) : (
+          <ul className="room-list">
+            {openRooms.map((r) => (
+              <li key={r.code}>
+                <code>{r.code}</code>
+                <span className="muted small">
+                  <TimeAgo time={r.createdAt} />
+                </span>
+                <button onClick={() => onJoin(r.code)} disabled={!connected}>
+                  Join
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="divider">or enter a code</div>
         <form
           className="join"
           onSubmit={(e) => {
@@ -124,9 +171,7 @@ function Lobby({ onCreate, onJoin, error, connected }) {
             Join
           </button>
         </form>
-        {!connected && <p className="muted">Connecting to server…</p>}
-        {error && <p className="error">{error}</p>}
-      </div>
+      </section>
 
       <details className="rules">
         <summary>How to play</summary>
@@ -140,6 +185,33 @@ function Lobby({ onCreate, onJoin, error, connected }) {
       </details>
     </main>
   );
+}
+
+/** Live list of public rooms waiting for an opponent, while the lobby is shown. */
+function usePublicRooms(connected) {
+  const [rooms, setRooms] = useState([]);
+  useEffect(() => {
+    if (!connected) return;
+    socket.on('lobby:list', setRooms);
+    request('lobby:subscribe', null).then(setRooms);
+    return () => {
+      socket.off('lobby:list', setRooms);
+      socket.emit('lobby:unsubscribe');
+    };
+  }, [connected]);
+  return rooms;
+}
+
+function TimeAgo({ time }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(id);
+  }, []);
+  const minutes = Math.floor((now - time) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  return `${Math.floor(minutes / 60)}h ago`;
 }
 
 function Game({ room, me, connected, error, onAction, onRematch, onLeave }) {
@@ -172,6 +244,7 @@ function Game({ room, me, connected, error, onAction, onRematch, onLeave }) {
       <header className="topbar">
         <h1 className="logo small">Gridlock</h1>
         <div className="room">
+          <span className={`badge ${room.visibility}`}>{room.visibility === 'public' ? 'Public' : 'Private'}</span>
           <span className="muted">Room</span> <code>{code}</code>
           <button className="ghost" onClick={copyLink}>
             {copied ? 'Copied!' : 'Copy invite link'}

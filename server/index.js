@@ -13,6 +13,7 @@ import {
   disconnectSeat,
   requestRematch,
   publicState,
+  listPublicRooms,
 } from './rooms.js';
 
 // In dev (`--dev`), the port must match Vite's proxy, so PORT (which hosts and
@@ -33,6 +34,10 @@ const isPlayerId = (id) => typeof id === 'string' && id.length > 0 && id.length 
 const replyFn = (ack) => (typeof ack === 'function' ? ack : () => {});
 const broadcast = (room) => io.to(room.code).emit('room:state', publicState(room));
 
+// Sockets on the homepage join the 'lobby' channel to get the open public games.
+const LOBBY = 'lobby';
+const broadcastLobby = () => io.to(LOBBY).emit('lobby:list', listPublicRooms());
+
 io.on('connection', (socket) => {
   // socket.data = { room, color } once the socket has a seat.
 
@@ -43,21 +48,31 @@ io.on('connection', (socket) => {
     disconnectSeat(room, color, socket.id);
     socket.data = {};
     broadcast(room);
+    broadcastLobby();
   }
 
   function sit(room, color, reply) {
     if (socket.data.room !== room) leaveCurrentRoom();
+    socket.leave(LOBBY);
     socket.data = { room, color };
     socket.join(room.code);
     connectSeat(room, color, socket.id);
     reply({ code: room.code, color });
     broadcast(room);
+    broadcastLobby();
   }
 
-  socket.on('room:create', ({ playerId } = {}, ack) => {
+  socket.on('lobby:subscribe', (_payload, ack) => {
+    socket.join(LOBBY);
+    replyFn(ack)(listPublicRooms());
+  });
+
+  socket.on('lobby:unsubscribe', () => socket.leave(LOBBY));
+
+  socket.on('room:create', ({ playerId, visibility } = {}, ack) => {
     const reply = replyFn(ack);
     if (!isPlayerId(playerId)) return reply({ error: 'Invalid player id' });
-    sit(createRoom(playerId), 'red', reply);
+    sit(createRoom(playerId, visibility), 'red', reply);
   });
 
   socket.on('room:join', ({ code, playerId } = {}, ack) => {

@@ -10,7 +10,7 @@
     "dev": "concurrently -n server,client -c red,blue \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
     "start": "npm start -w server",
-    "test": "node --test \"shared/**/*.test.js\""
+    "test": "node --test \"{shared,server}/**/*.test.js\""
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

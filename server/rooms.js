@@ -16,9 +16,11 @@ function newCode() {
   return code;
 }
 
-export function createRoom(playerId) {
+export function createRoom(playerId, visibility = 'private') {
   const room = {
     code: newCode(),
+    visibility: visibility === 'public' ? 'public' : 'private',
+    createdAt: Date.now(),
     seats: { red: { playerId, socketId: null, connected: false }, blue: null },
     starter: 'red',
     game: createGame('red'),
@@ -56,7 +58,17 @@ export function disconnectSeat(room, color, socketId) {
   const anyoneHere = Object.values(room.seats).some((s) => s?.connected);
   if (!anyoneHere) {
     room.cleanupTimer = setTimeout(() => rooms.delete(room.code), EMPTY_ROOM_TTL_MS);
+    room.cleanupTimer.unref?.(); // don't keep the process alive just for cleanup
   }
+}
+
+/** Public rooms whose host is here and still waiting for an opponent, newest first. */
+export function listPublicRooms(limit = 50) {
+  return [...rooms.values()]
+    .filter((room) => room.visibility === 'public' && !room.seats.blue && room.seats.red.connected)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, limit)
+    .map(({ code, createdAt }) => ({ code, createdAt }));
 }
 
 /** Both players must ask for a rematch; the other color starts the next game. */
@@ -75,6 +87,7 @@ export function publicState(room) {
   const seat = (s) => (s ? { connected: s.connected } : null);
   return {
     code: room.code,
+    visibility: room.visibility,
     seats: { red: seat(room.seats.red), blue: seat(room.seats.blue) },
     game: room.game,
     rematch: [...room.rematch],
